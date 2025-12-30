@@ -9,7 +9,13 @@ from .rs_poker import (
     Value,
     Card,
     Hand,
+    FlatHand,
+    Rank,
+    Suitedness,
+    StartingHand,
+    RangeParser,
     MonteCarloGame,
+    range_equity,
 )
 
 __all__ = [
@@ -17,5 +23,11 @@ __all__ = [
     "Value",
     "Card",
     "Hand",
+    "FlatHand",
+    "Rank",
+    "Suitedness",
+    "StartingHand",
+    "RangeParser",
     "MonteCarloGame",
+    "range_equity",
 ]
