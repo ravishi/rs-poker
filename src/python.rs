@@ -1037,7 +1037,7 @@ fn range_equity(
     for _ in 0..num_matchups {
         // Sample one hand from each range
         let mut hands: Vec<RsHand> = Vec::with_capacity(ranges.len());
-        let mut used_cards = crate::core::CardBitSet::default();
+        let mut used_cards = crate::core::CardBitSet::new();
 
         // Add board cards to used set
         if let Some(ref bh) = board_hand {
@@ -1048,7 +1048,9 @@ fn range_equity(
 
         let mut conflict = false;
 
-        for range_hands in &parsed_ranges {
+
+
+        for (_range_idx, range_hands) in parsed_ranges.iter().enumerate() {
             if range_hands.is_empty() {
                 // Empty range - will use empty hand (random cards dealt)
                 let mut hand = RsHand::new();
@@ -1059,7 +1061,7 @@ fn range_equity(
             } else {
                 // Try to find a hand that doesn't conflict with used cards
                 let mut attempts = 0;
-                let max_attempts = 50;
+                let max_attempts = 1000;
                 let mut found_hand = None;
 
                 while attempts < max_attempts {
@@ -1091,6 +1093,7 @@ fn range_equity(
                     attempts += 1;
                 }
 
+                // Push the found hand or mark as conflict
                 if let Some(hand) = found_hand {
                     hands.push(hand);
                 } else {
@@ -1105,7 +1108,7 @@ fn range_equity(
         }
 
         // Run Monte Carlo simulation
-        match RsMonteCarloGame::new(hands) {
+match RsMonteCarloGame::new(hands) {
             Ok(mut game) => {
                 let equity = game.estimate_equity(iterations_per_matchup);
                 for (i, &eq) in equity.iter().enumerate() {
