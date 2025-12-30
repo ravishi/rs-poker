@@ -968,26 +968,85 @@ impl MonteCarloGame {
     }
 }
 
+/// Check if a combination of hands has any card overlap
+fn has_card_overlap(hands: &[&RsFlatHand], board: Option<&RsHand>) -> bool {
+    let mut used = crate::core::CardBitSet::new();
+
+    // Check board cards first
+    if let Some(bh) = board {
+        for card in bh.iter() {
+            used.insert(card);
+        }
+    }
+
+    // Check each hand for overlap
+    for hand in hands {
+        for card in hand.iter() {
+            if used.contains(*card) {
+                return true;
+            }
+            used.insert(*card);
+        }
+    }
+    false
+}
+
+/// Generate all valid matchup combinations using cartesian product
+fn generate_valid_matchups<'a>(
+    ranges: &'a [Vec<RsFlatHand>],
+    board: Option<&RsHand>,
+) -> Vec<Vec<&'a RsFlatHand>> {
+    if ranges.is_empty() {
+        return vec![vec![]];
+    }
+
+    // Start with combinations from the first range
+    let mut combinations: Vec<Vec<&'a RsFlatHand>> =
+        ranges[0].iter().map(|h| vec![h]).collect();
+
+    // Extend with each subsequent range
+    for range in &ranges[1..] {
+        let mut new_combinations = Vec::with_capacity(combinations.len() * range.len());
+        for combo in &combinations {
+            for hand in range {
+                let mut new_combo = combo.clone();
+                new_combo.push(hand);
+                // Only keep if no overlap
+                if !has_card_overlap(&new_combo, board) {
+                    new_combinations.push(new_combo);
+                }
+            }
+        }
+        combinations = new_combinations;
+    }
+
+    // Filter out any remaining overlaps (handles the single-range case)
+    combinations
+        .into_iter()
+        .filter(|combo| !has_card_overlap(combo, board))
+        .collect()
+}
+
 /// Calculate equity for range vs range matchups using Monte Carlo simulation.
 ///
-/// This function computes equity by sampling hands from each range and running
-/// Monte Carlo simulations for each combination.
+/// This function computes equity by enumerating valid hand combinations from each
+/// range (no card overlap) and running Monte Carlo simulations.
 ///
 /// Args:
 ///     ranges: List of range strings (e.g., ["AA,KK", "AKs,QQ+"])
 ///     board: Optional board cards as a string (e.g., "AhKdQc")
 ///     iterations_per_matchup: Number of Monte Carlo iterations per hand combination
-///     num_matchups: Number of hand combinations to sample from the ranges
+///     num_matchups: Maximum number of hand combinations to sample (0 = use all)
 ///
 /// Returns:
 ///     List of average equities for each range
 ///
 /// Example:
-///     >>> # AA vs random hand preflop
-///     >>> equity = range_equity(["AA", ""], 1000, 100)
+///     >>> # AA vs KK preflop
+///     >>> equity = range_equity(["AA", "KK"], iterations_per_matchup=1000)
 ///     >>> print(f"AA equity: {equity[0]*100:.1f}%")
 #[pyfunction]
-#[pyo3(signature = (ranges, board=None, iterations_per_matchup=1000, num_matchups=100))]
+#[pyo3(signature = (ranges, board=None, iterations_per_matchup=1000, num_matchups=0))]
 fn range_equity(
     ranges: Vec<String>,
     board: Option<String>,
@@ -1001,19 +1060,19 @@ fn range_equity(
     let mut parsed_ranges: Vec<Vec<RsFlatHand>> = Vec::with_capacity(ranges.len());
     for range_str in &ranges {
         if range_str.is_empty() {
-            // Empty range means random hand - we'll handle this specially
-            parsed_ranges.push(vec![]);
-        } else {
-            let hands = RsRangeParser::parse_many(range_str)
-                .map_err(|e| PyErr::new::<PyValueError, _>(format!("{:?}", e)))?;
-            if hands.is_empty() {
-                return Err(PyErr::new::<PyValueError, _>(format!(
-                    "Range '{}' matched no hands",
-                    range_str
-                )));
-            }
-            parsed_ranges.push(hands);
+            return Err(PyErr::new::<PyValueError, _>(
+                "Empty ranges are not supported - please specify a range",
+            ));
         }
+        let hands = RsRangeParser::parse_many(range_str)
+            .map_err(|e| PyErr::new::<PyValueError, _>(format!("{:?}", e)))?;
+        if hands.is_empty() {
+            return Err(PyErr::new::<PyValueError, _>(format!(
+                "Range '{}' matched no hands",
+                range_str
+            )));
+        }
+        parsed_ranges.push(hands);
     }
 
     // Parse board if provided
@@ -1030,105 +1089,72 @@ fn range_equity(
         None
     };
 
-    let mut rng = rng();
-    let mut total_equity: Vec<f64> = vec![0.0; ranges.len()];
-    let mut valid_matchups = 0usize;
+    // Generate all valid matchups (combinations without card overlap)
+    let valid_combos = generate_valid_matchups(&parsed_ranges, board_hand.as_ref());
 
-    for _ in 0..num_matchups {
-        // Sample one hand from each range
-        let mut hands: Vec<RsHand> = Vec::with_capacity(ranges.len());
-        let mut used_cards = crate::core::CardBitSet::new();
-
-        // Add board cards to used set
-        if let Some(ref bh) = board_hand {
-            for card in bh.iter() {
-                used_cards.insert(card);
-            }
-        }
-
-        let mut conflict = false;
-
-
-
-        for (_range_idx, range_hands) in parsed_ranges.iter().enumerate() {
-            if range_hands.is_empty() {
-                // Empty range - will use empty hand (random cards dealt)
-                let mut hand = RsHand::new();
-                if let Some(ref bh) = board_hand {
-                    hand.extend(bh.iter());
-                }
-                hands.push(hand);
-            } else {
-                // Try to find a hand that doesn't conflict with used cards
-                let mut attempts = 0;
-                let max_attempts = 1000;
-                let mut found_hand = None;
-
-                while attempts < max_attempts {
-                    if let Some(flat_hand) = range_hands.choose(&mut rng) {
-                        // Check for conflicts
-                        let mut has_conflict = false;
-                        for card in flat_hand.iter() {
-                            if used_cards.contains(*card) {
-                                has_conflict = true;
-                                break;
-                            }
-                        }
-
-                        if !has_conflict {
-                            // Convert FlatHand to Hand and add board
-                            let mut hand =
-                                RsHand::new_with_cards(flat_hand.iter().copied().collect());
-                            if let Some(ref bh) = board_hand {
-                                hand.extend(bh.iter());
-                            }
-                            // Mark cards as used
-                            for card in flat_hand.iter() {
-                                used_cards.insert(*card);
-                            }
-                            found_hand = Some(hand);
-                            break;
-                        }
-                    }
-                    attempts += 1;
-                }
-
-                // Push the found hand or mark as conflict
-                if let Some(hand) = found_hand {
-                    hands.push(hand);
-                } else {
-                    conflict = true;
-                    break;
-                }
-            }
-        }
-
-        if conflict {
-            continue;
-        }
-
-        // Run Monte Carlo simulation
-match RsMonteCarloGame::new(hands) {
-            Ok(mut game) => {
-                let equity = game.estimate_equity(iterations_per_matchup);
-                for (i, &eq) in equity.iter().enumerate() {
-                    total_equity[i] += eq as f64;
-                }
-                valid_matchups += 1;
-            }
-            Err(_) => continue,
-        }
-    }
-
-    if valid_matchups == 0 {
+    if valid_combos.is_empty() {
         return Err(PyErr::new::<PyValueError, _>(
             "No valid matchups found - ranges may have too much card overlap",
         ));
     }
 
+    // Determine which matchups to run
+    let matchups_to_run: Vec<&Vec<&RsFlatHand>> = if num_matchups == 0 || num_matchups >= valid_combos.len() {
+        // Use all valid matchups
+        valid_combos.iter().collect()
+    } else {
+        // Sample from valid matchups
+        let mut rng = rng();
+        let mut indices: Vec<usize> = (0..valid_combos.len()).collect();
+        let mut sampled = Vec::with_capacity(num_matchups);
+        for _ in 0..num_matchups {
+            if let Some(&idx) = indices.choose(&mut rng) {
+                sampled.push(&valid_combos[idx]);
+                // Remove to avoid duplicates (sampling without replacement)
+                indices.retain(|&i| i != idx);
+            }
+        }
+        sampled
+    };
+
+    let mut total_equity: Vec<f64> = vec![0.0; ranges.len()];
+    let mut successful_matchups = 0usize;
+
+    for combo in matchups_to_run {
+        // Convert FlatHands to Hands and add board
+        let hands: Vec<RsHand> = combo
+            .iter()
+            .map(|flat_hand| {
+                let mut hand = RsHand::new_with_cards(flat_hand.iter().copied().collect());
+                if let Some(ref bh) = board_hand {
+                    hand.extend(bh.iter());
+                }
+                hand
+            })
+            .collect();
+
+        // Run Monte Carlo simulation
+        match RsMonteCarloGame::new(hands) {
+            Ok(mut game) => {
+                let equity = game.estimate_equity(iterations_per_matchup);
+                for (i, &eq) in equity.iter().enumerate() {
+                    total_equity[i] += eq as f64;
+                }
+                successful_matchups += 1;
+            }
+            Err(_) => continue,
+        }
+    }
+
+    if successful_matchups == 0 {
+        return Err(PyErr::new::<PyValueError, _>(
+            "All matchups failed during simulation",
+        ));
+    }
+
     // Normalize by number of matchups
     for eq in total_equity.iter_mut() {
-        *eq /= valid_matchups as f64;
+        *eq /= successful_matchups as f64;
     }
 
     Ok(total_equity)
