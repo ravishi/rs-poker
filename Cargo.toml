@@ -11,6 +11,10 @@ readme = "README.md"
 license = "Apache-2.0"
 edition = "2024"
 
+[lib]
+name = "rs_poker"
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
 rand = "~0.9.1"
 thiserror = "~2.0.12"
@@ -22,6 +26,7 @@ approx = { version = "~0.5.1", optional = true }
 little-sorry = { version = "~1.1.0", optional = true, features = [] }
 ndarray = { version = "~0.16.1", optional = true }
 chrono = { version = "~0.4.41", optional = true, features = ["serde"] }
+pyo3 = { version = "0.27", optional = true, features = ["extension-module"] }
 
 [dev-dependencies]
 criterion = "~0.6.0"
@@ -46,6 +51,7 @@ serde = ["dep:serde", "dep:serde_json"]
 arena = ["dep:tracing", "dep:little-sorry", "dep:ndarray"]
 arena-test-util = ["arena", "dep:approx"]
 open-hand-history = ["serde", "dep:chrono"]
+python = ["dep:pyo3"]
 
 [[bench]]
 name = "arena"

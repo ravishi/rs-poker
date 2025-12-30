@@ -1,0 +1,38 @@
+[build-system]
+requires = ["maturin>=1.0,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "rs-poker"
+version = "4.1.0"
+description = "Python bindings for rs-poker: Fast poker hand evaluation and equity calculation"
+readme = "python/README.md"
+requires-python = ">=3.8"
+license = { text = "Apache-2.0" }
+authors = [
+    { name = "Elliott Clark", email = "eclark@apache.org" }
+]
+keywords = ["poker", "cards", "monte-carlo", "equity", "holdem"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Rust",
+    "Topic :: Games/Entertainment",
+]
+
+[project.urls]
+Homepage = "https://docs.rs/rs_poker"
+Repository = "https://github.com/elliottneilclark/rs-poker"
+
+[tool.maturin]
+features = ["python"]
+module-name = "rs_poker"
+python-source = "python"
+no-default-features = true

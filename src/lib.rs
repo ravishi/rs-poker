@@ -223,3 +223,13 @@ pub mod arena;
 /// See https://hh-specs.handhistory.org/ for the full specification.
 #[cfg(feature = "open-hand-history")]
 pub mod open_hand_history;
+
+/// Python bindings for rs-poker
+///
+/// Provides Python interfaces to the core poker functionality including
+/// card and hand representations, and Monte Carlo equity calculations.
+#[cfg(feature = "python")]
+pub mod python;
+
+#[cfg(feature = "python")]
+pub use python::rs_poker;
